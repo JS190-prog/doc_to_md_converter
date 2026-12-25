@@ -10,6 +10,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src import backend  # noqa: E402
+from src.converters.pdf_converter import PdfConversion  # noqa: E402
 
 
 def _pdf_with_pages(path: Path, count: int) -> None:
@@ -73,9 +74,13 @@ def test_pdf_router_falls_back_when_kordoc_drops_pages(monkeypatch, tmp_path: Pa
 
     monkeypatch.setattr(backend, "_pdf_digital_page_ratio", lambda _path: 1.0)
     monkeypatch.setattr(backend, "convert_with_kordoc", lambda _path: partial)
-    monkeypatch.setattr(backend, "convert_pdf_to_md", lambda _path: complete)
+    monkeypatch.setattr(
+        backend, "convert_pdf_with_report", lambda _path: PdfConversion(markdown=complete)
+    )
 
-    result = backend._convert_pdf_with_router(str(source))
+    result, engine = backend._convert_pdf_with_router(str(source), [])
+
+    assert engine == "text-layer/ocr"
 
     assert result == complete
     assert backend._pdf_page_coverage(result, str(source))["status"] == "pass"

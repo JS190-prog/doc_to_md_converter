@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from src.result import ConversionResult
+
 
 @pytest.fixture
 def cli():
@@ -24,9 +26,9 @@ def test_json_keeps_conversion_diagnostics_on_stderr(cli, monkeypatch, tmp_path,
 
     def convert(path):
         print("[engine] conversion progress")
-        return success, "converted" if success else "conversion failed"
+        return ConversionResult(success, "converted" if success else "conversion failed")
 
-    monkeypatch.setattr(cli, "process_file", convert)
+    monkeypatch.setattr(cli, "convert_file", convert)
     monkeypatch.setattr(sys, "argv", ["convert_to_md_cli.py", "--json", str(source)])
 
     assert cli.main() == (0 if success else 1)
@@ -42,9 +44,9 @@ def test_text_output_preserves_conversion_diagnostics(cli, monkeypatch, tmp_path
 
     def convert(path):
         print("[engine] conversion progress")
-        return True, "converted"
+        return ConversionResult(True, "converted")
 
-    monkeypatch.setattr(cli, "process_file", convert)
+    monkeypatch.setattr(cli, "convert_file", convert)
     monkeypatch.setattr(sys, "argv", ["convert_to_md_cli.py", str(source)])
 
     assert cli.main() == 0
