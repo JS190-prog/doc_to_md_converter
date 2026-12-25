@@ -142,9 +142,13 @@ def _try_export_slides_with_powerpoint(file_path: str, assets_dir: str, slide_co
                 presentation.Close()
             except Exception:
                 pass
+            presentation = None  # release the proxy before the app may exit
         if powerpoint is not None:
             try:
-                powerpoint.Quit()
+                # PowerPoint is single-instance: even DispatchEx may return the
+                # window the user is working in, so quit only when it is empty.
+                if powerpoint.Presentations.Count == 0:
+                    powerpoint.Quit()
             except Exception:
                 pass
 

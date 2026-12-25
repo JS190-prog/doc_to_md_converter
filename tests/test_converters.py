@@ -145,9 +145,35 @@ def test_hwp_decompress_bomb_is_capped(monkeypatch):
 
 # ---- pptx ----------------------------------------------------------------
 
-def test_pptx_notes_and_assets_dir(tmp_path):
+@pytest.mark.parametrize("others_open", [0, 1])
+def test_pptx_render_quits_only_an_unused_powerpoint(tmp_path, monkeypatch, others_open):
+    import sys
+    from unittest.mock import MagicMock
+
+    pytest.importorskip("pptx")
+    from src.converters import pptx_converter
+
+    client = MagicMock()
+    app = client.DispatchEx.return_value
+    app.Presentations.Count = others_open
+    page = app.Presentations.Open.return_value.PageSetup
+    page.SlideWidth, page.SlideHeight = 960, 540
+    monkeypatch.setitem(sys.modules, "win32com", MagicMock(client=client))
+    monkeypatch.setitem(sys.modules, "win32com.client", client)
+
+    pptx_converter._try_export_slides_with_powerpoint("d.pptx", str(tmp_path), 1)
+
+    app.Presentations.Open.return_value.Close.assert_called_once()
+    assert app.Quit.called is (others_open == 0)
+
+
+def test_pptx_notes_and_assets_dir(tmp_path, monkeypatch):
     pptx = pytest.importorskip("pptx")
+    from src.converters import pptx_converter
     from src.converters.pptx_converter import convert_pptx_to_md
+
+    # Never start a real PowerPoint from the test suite.
+    monkeypatch.setattr(pptx_converter, "_try_export_slides_with_powerpoint", lambda *a: {})
 
     prs = pptx.Presentation()
     s1 = prs.slides.add_slide(prs.slide_layouts[1])
