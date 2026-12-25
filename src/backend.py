@@ -154,12 +154,77 @@ def _is_usable_markdown(markdown_content, file_ext, min_chars=40):
     return True
 
 
-def _run_chain(label, file_ext, steps, errors=None):
+_PDF_PAGE_MARKER_RE = re.compile(
+    r"^[\s\ufeff]*\[PDF\s+page\s+(\d+)\b[^\]]*\]",
+    re.IGNORECASE | re.MULTILINE,
+)
+_PDF_MIN_PAGE_COVERAGE = 0.95
+_PDF_SPARSE_COVER_MIN_CHARS = 10
+
+
+def _pdf_page_coverage(markdown_content, file_path):
+    """Return a fail-closed page-preservation check for generated PDF Markdown.
+
+    Some PDF routers return a large, plausible-looking Markdown document while
+    silently omitting most pages.  The ingest pipeline requires page provenance,
+    so character count alone is not sufficient evidence of a successful PDF
+    conversion.
+    """
+    try:
+        import fitz
+
+        with fitz.open(file_path) as document:
+            expected = len(document)
+    except Exception as exc:
+        return {"status": "fail", "expected_pages": None, "observed_pages": 0, "ratio": 0.0, "error": str(exc)}
+
+    observed = {
+        int(match.group(1))
+        for match in _PDF_PAGE_MARKER_RE.finditer(markdown_content or "")
+    }
+    valid = {page for page in observed if 1 <= page <= expected}
+    ratio = len(valid) / expected if expected else 0.0
+    return {
+        "status": "pass" if expected and ratio >= _PDF_MIN_PAGE_COVERAGE else "fail",
+        "expected_pages": expected,
+        "observed_pages": len(valid),
+        "ratio": ratio,
+        "missing_pages": max(0, expected - len(valid)),
+    }
+
+
+def _usable_pdf_markdown(markdown_content, file_path):
+    coverage = _pdf_page_coverage(markdown_content, file_path)
+    if coverage.get("status") != "pass":
+        return False, coverage
+    if not _is_usable_markdown(markdown_content, ".pdf"):
+        matches = list(_PDF_PAGE_MARKER_RE.finditer(markdown_content or ""))
+        body = markdown_content[matches[0].end():] if len(matches) == 1 else ""
+        body_chars = len("".join(body.split()))
+        sparse_cover = (
+            coverage.get("expected_pages") == 1
+            and coverage.get("observed_pages") == 1
+            and body_chars >= _PDF_SPARSE_COVER_MIN_CHARS
+        )
+        if not sparse_cover:
+            return False, {"status": "fail", "reason": "low_quality_markdown", **coverage}
+        coverage = {
+            **coverage,
+            "sparse_cover_accepted": True,
+            "sparse_cover_body_chars": body_chars,
+        }
+    return True, coverage
+
+
+def _run_chain(label, file_ext, steps, errors=None, check=None):
     """Try ``steps`` ([(engine, callable)]) in order; return (markdown, engine).
 
     The first output that passes the quality check wins. If none does but some
     engine produced non-empty text (e.g. a genuinely short document), the
     longest such output is returned instead of failing the conversion.
+
+    ``check`` (markdown -> (usable, detail)) replaces the quality check and
+    makes the chain strict: rejected output is never returned.
     """
     errors = [] if errors is None else errors
     best = None
@@ -169,6 +234,13 @@ def _run_chain(label, file_ext, steps, errors=None):
         except Exception as exc:
             logger.info("%s: %s failed: %s", label, engine, exc)
             errors.append(f"{engine}: {exc}")
+            continue
+        if check is not None:
+            usable, detail = check(markdown)
+            if usable:
+                logger.info("[engine] %s -> %s", label, engine)
+                return markdown, engine
+            errors.append(f"{engine} rejected: {detail}")
             continue
         if _is_usable_markdown(markdown, file_ext):
             logger.info("[engine] %s -> %s", label, engine)
@@ -229,6 +301,9 @@ def _convert_pdf_with_router(file_path, warnings):
         if report.failed_pages:
             pages = ", ".join(str(p) for p in report.failed_pages)
             warnings.append(f"OCR failed on page(s): {pages}")
+        if report.empty_pages:
+            pages = ", ".join(str(p) for p in report.empty_pages)
+            warnings.append(f"No text found on page(s): {pages}")
         return report.markdown
 
     steps = []
@@ -236,7 +311,10 @@ def _convert_pdf_with_router(file_path, warnings):
         steps.append(("kordoc (digital)", lambda: convert_with_kordoc(file_path)))
     steps.append(("text-layer/ocr", ocr_step))
     steps.append(("markitdown", lambda: convert_with_markitdown(file_path)))
-    return _run_chain("pdf", ".pdf", steps, errors)
+    return _run_chain(
+        "pdf", ".pdf", steps, errors,
+        check=lambda markdown: _usable_pdf_markdown(markdown, file_path),
+    )
 
 
 def _convert_hwp_with_router(file_path, file_ext):

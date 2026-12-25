@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 class PdfConversion:
     markdown: str
     failed_pages: List[int] = field(default_factory=list)
+    empty_pages: List[int] = field(default_factory=list)
     ocr_pages: int = 0
     text_pages: int = 0
 
@@ -43,6 +44,7 @@ def convert_pdf_with_report(file_path, dpi=300):
 
     pages_md = []
     failed_pages = []
+    empty_pages = []
     ocr_pages = 0
     text_pages = 0
 
@@ -52,6 +54,7 @@ def convert_pdf_with_report(file_path, dpi=300):
         for i, page in enumerate(doc):
             page_no = i + 1
             text = _extract_text_layer(page)
+            mode = "TEXT" if text is not None else "OCR"
             if text is not None:
                 logger.info("Text layer page %d/%d (OCR skipped)", page_no, total)
                 text_pages += 1
@@ -76,9 +79,13 @@ def convert_pdf_with_report(file_path, dpi=300):
                     continue
 
             if text and text.strip():
-                pages_md.append(text.strip())
+                pages_md.append(f"[PDF page {page_no} {mode}]\n{text.strip()}")
+            else:
+                # Keep the page marker: a blank page was processed, not dropped.
+                empty_pages.append(page_no)
+                pages_md.append(f"[PDF page {page_no} {mode}]\n<!-- no text found -->")
 
-    if not any(p for p in pages_md if not p.startswith("<!-- OCR failed")):
+    if len(failed_pages) + len(empty_pages) == len(pages_md):
         raise RuntimeError(
             f"PDF에서 텍스트를 추출하지 못했습니다: {file_path}"
         )
@@ -86,6 +93,7 @@ def convert_pdf_with_report(file_path, dpi=300):
     return PdfConversion(
         markdown="\n\n---\n\n".join(pages_md),
         failed_pages=failed_pages,
+        empty_pages=empty_pages,
         ocr_pages=ocr_pages,
         text_pages=text_pages,
     )

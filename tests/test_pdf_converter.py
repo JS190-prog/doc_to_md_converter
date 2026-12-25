@@ -70,5 +70,25 @@ def test_ocr_text_is_used_for_scanned_page(tmp_path, monkeypatch):
     pdf = tmp_path / "o.pdf"
     _make_pdf(pdf, [None])
     report = convert_pdf_with_report(str(pdf), dpi=50)
-    assert report.markdown == "스캔된 페이지 본문"
+    assert report.markdown == "[PDF page 1 OCR]\n스캔된 페이지 본문"
     assert report.ocr_pages == 1
+
+
+def test_blank_page_does_not_fail_the_whole_document(tmp_path, monkeypatch):
+    from src.backend import convert_file
+
+    monkeypatch.setattr("src.backend.convert_with_kordoc", lambda path: "")
+    _fake_ocr(monkeypatch, lambda img, paragraph=False: "")
+    pdf = tmp_path / "blank.pdf"
+    _make_pdf(pdf, [LONG_TEXT, None, LONG_TEXT])
+    result = convert_file(str(pdf))
+    assert result.success, result.message
+    assert result.warnings == ["No text found on page(s): 2"]
+
+
+def test_document_without_any_text_still_fails(tmp_path, monkeypatch):
+    _fake_ocr(monkeypatch, lambda img, paragraph=False: "")
+    pdf = tmp_path / "empty.pdf"
+    _make_pdf(pdf, [None, None])
+    with pytest.raises(RuntimeError):
+        convert_pdf_with_report(str(pdf), dpi=50)

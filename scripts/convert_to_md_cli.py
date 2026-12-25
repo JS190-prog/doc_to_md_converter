@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,10 @@ def main() -> int:
             exit_code = 1
             continue
 
-        outcome = convert_file(str(input_path))
+        # Conversion engines may print progress on stdout. Keep --json stdout a
+        # single JSON document while retaining those diagnostics on stderr.
+        with redirect_stdout(sys.stderr) if args.json else nullcontext():
+            outcome = convert_file(str(input_path))
         success = outcome.success
         record = {
             "file": str(input_path),

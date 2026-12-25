@@ -81,7 +81,7 @@ python -m pytest -q
 
 - 변환 결과는 `<원본이름>_converted.md`로 저장됩니다. 같은 폴더에 같은 이름의 다른 문서(예: `a.docx`와 `a.pdf`)가 있으면 `a_pdf_converted.md`처럼 확장자가 붙어 서로 덮어쓰지 않습니다.
 - `DOC2MD_UTF8_BOM=0` 이면 BOM 없는 UTF-8로 저장합니다(RAG/파서 연동 시 권장).
-- OCR 튜닝(환경 변수): `OCR_DET_LIMIT_SIDE_LEN`(기본 960, 작은 글씨는 1920 등으로 상향), `OCR_MIN_SCORE`(기본 0.5).
+- OCR 튜닝(환경 변수): `DOC_TO_MD_TEXT_DET_LIMIT_SIDE_LEN`(기본 2048, 960~4096 범위로 제한), `OCR_MIN_SCORE`(기본 0.5).
 - 로그는 `logging`으로 출력되며 GUI 로그 창에도 표시됩니다.
 
 ## 번들 바이너리 (`tools/hwp2md.exe`)

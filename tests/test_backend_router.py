@@ -108,21 +108,45 @@ def test_same_stem_conversions_do_not_overwrite(tmp_path, monkeypatch):
     assert open(r2.output_path, encoding="utf-8-sig").read() == "PDF BODY"
 
 
-def test_pdf_failed_pages_surface_as_warning(tmp_path, monkeypatch):
+def _scan_with_failed_pages(tmp_path, monkeypatch, page_count, failed_pages):
+    fitz = pytest.importorskip("fitz")
     from src.converters.pdf_converter import PdfConversion
 
+    pdf = tmp_path / "scan.pdf"
+    with fitz.open() as doc:
+        for _ in range(page_count):
+            doc.new_page()
+        doc.save(str(pdf))
+    markdown = "\n\n---\n\n".join(
+        f"<!-- OCR failed: page {n} -->" if n in failed_pages else f"[PDF page {n} OCR]\n{GOOD}"
+        for n in range(1, page_count + 1)
+    )
+
+    def markitdown_down(path):
+        raise RuntimeError("markitdown down")
+
     monkeypatch.setattr(backend, "_pdf_digital_page_ratio", lambda p: 0.0)
+    monkeypatch.setattr(backend, "convert_with_markitdown", markitdown_down)
     monkeypatch.setattr(
         backend,
         "convert_pdf_with_report",
-        lambda p: PdfConversion(markdown=GOOD, failed_pages=[2, 5]),
+        lambda p: PdfConversion(markdown=markdown, failed_pages=failed_pages),
     )
-    pdf = tmp_path / "scan.pdf"
-    pdf.write_bytes(b"")
-    result = convert_file(str(pdf))
+    return convert_file(str(pdf))
+
+
+def test_pdf_failed_page_within_coverage_surfaces_as_warning(tmp_path, monkeypatch):
+    result = _scan_with_failed_pages(tmp_path, monkeypatch, 20, [2])
     assert result.success
-    assert result.warnings == ["OCR failed on page(s): 2, 5"]
+    assert result.warnings == ["OCR failed on page(s): 2"]
     assert "WARNING" in result.message
+
+
+def test_pdf_with_too_many_failed_pages_is_not_saved(tmp_path, monkeypatch):
+    result = _scan_with_failed_pages(tmp_path, monkeypatch, 4, [2, 3])
+    assert not result.success
+    assert result.warnings == ["OCR failed on page(s): 2, 3"]
+    assert not (tmp_path / "scan_converted.md").exists()
 
 
 def test_doc_temp_docx_is_not_left_next_to_source(tmp_path, monkeypatch):
